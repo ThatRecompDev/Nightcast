@@ -150,4 +150,25 @@ public sealed class StreamOfferTests
 
         Assert.Equal([104, 106], payloads.Order());
     }
+
+    [Fact]
+    public void Our_candidates_travel_in_the_offer_on_every_m_line_for_the_console_to_connect_from()
+    {
+        string relayed = "candidate:3 1 UDP 16777215 203.0.113.7 51000 typ relay";
+
+        string offer = StreamOffer.Create(Ice, Fingerprint, new SeededRandomSource(7), BitrateFeedback.Off, ["candidate:1 1 UDP 2130706431 192.168.1.20 50000 typ host", "a=" + relayed]);
+        var lines = offer.Split("\r\n");
+
+        Assert.Equal(3, lines.Count(line => line == "a=" + relayed));
+        Assert.Equal(3, lines.Count(static line => line == "a=candidate:1 1 UDP 2130706431 192.168.1.20 50000 typ host"));
+    }
+
+    [Fact]
+    public void Without_candidates_the_offer_is_the_one_before_them()
+    {
+        Assert.Equal(
+            StreamOffer.Create(Ice, Fingerprint, new SeededRandomSource(7), BitrateFeedback.Off),
+            StreamOffer.Create(Ice, Fingerprint, new SeededRandomSource(7), BitrateFeedback.Off, []));
+        Assert.DoesNotContain("a=candidate", StreamOffer.Create(Ice, Fingerprint, new SeededRandomSource(7)), StringComparison.Ordinal);
+    }
 }

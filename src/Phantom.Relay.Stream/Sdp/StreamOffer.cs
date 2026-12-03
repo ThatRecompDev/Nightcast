@@ -31,6 +31,7 @@ public static class StreamOffer
     private const int SctpPort = 5000;
     private const int MaxMessageSize = 262144;
     private const string Line = "\r\n";
+    private const string Attribute = "a=";
 
     /// <summary>b=TIAS counts bit/s where b=AS counts kbit/s.</summary>
     private const long BitsPerKilobit = 1000;
@@ -53,8 +54,32 @@ public static class StreamOffer
     /// </summary>
     public static string Create(IceCredentials ice, string fingerprint, IRandomSource random, BitrateFeedback feedback)
     {
+        return Create(ice, fingerprint, random, feedback, []);
+    }
+
+    /// <summary>
+    /// The offer with our <paramref name="candidates"/> (candidate lines, with or without "a=") on every m-line. The
+    /// console connects only from candidates the offer carries: a relayed candidate sent later through the ICE exchange
+    /// never got a connection going (the devices gateway's web player against a Series X, 2026-11-26), so away from
+    /// home the relay is allocated before the offer and its candidates travel in it.
+    /// </summary>
+    public static string Create(IceCredentials ice, string fingerprint, IRandomSource random, BitrateFeedback feedback, IReadOnlyList<string> candidates)
+    {
         ArgumentNullException.ThrowIfNull(feedback);
-        string transport = $"a=ice-ufrag:{ice.Ufrag}{Line}a=ice-pwd:{ice.Password}{Line}a=ice-options:trickle{Line}a=fingerprint:sha-256 {fingerprint}{Line}a=setup:actpass{Line}";
+        ArgumentNullException.ThrowIfNull(candidates);
+        var lines = new StringBuilder();
+
+        foreach (var candidate in candidates)
+        {
+            if (!candidate.StartsWith(Attribute, StringComparison.Ordinal))
+            {
+                lines.Append(Attribute);
+            }
+
+            lines.Append(candidate).Append(Line);
+        }
+
+        string transport = $"a=ice-ufrag:{ice.Ufrag}{Line}a=ice-pwd:{ice.Password}{Line}a=ice-options:trickle{Line}a=fingerprint:sha-256 {fingerprint}{Line}a=setup:actpass{Line}{lines}";
 
         var sdp = new StringBuilder();
         sdp.Append($"v=0{Line}o=- {random.NextUInt32()} 2 IN IP4 127.0.0.1{Line}s=-{Line}t=0 0{Line}");

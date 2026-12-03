@@ -253,7 +253,13 @@ public sealed class StreamConnection : IDisposable
         var local = IceCredentials.Create(_random);
         var certificate = DtlsCertificate.Create(new SecureRandom(), _clock.GetUtcNow());
         Publish(Stats with { State = StreamState.Negotiating });
-        string answer = Wait(_sessions.ExchangeSdpAsync(session, StreamOffer.Create(local, certificate.Fingerprint, _random, _feedback), _stop.Token));
+
+        // The relay first: the console connects only from candidates the offer carries (StreamOffer).
+        using var link = new ConsoleLink(_transport, local, video, _audio, _pads, _rumble, _clock, _random, _feedback);
+        AllocateRelay(link);
+        var candidates = link.LocalCandidates(_hostAddress);
+        string offer = StreamOffer.Create(local, certificate.Fingerprint, _random, _feedback, [.. candidates.Select(candidate => candidate.Candidate)]);
+        string answer = Wait(_sessions.ExchangeSdpAsync(session, offer, _stop.Token));
 
         if (SessionIce.ReadCredentials(answer) is null)
         {
@@ -261,9 +267,9 @@ public sealed class StreamConnection : IDisposable
         }
 
         LogFeedback(answer);
-        using var link = new ConsoleLink(_transport, local, video, _audio, _pads, _rumble, _clock, _random, _feedback);
-        AllocateRelay(link);
-        var exchanged = Wait(_sessions.ExchangeIceAsync(session, link.LocalCandidates(_hostAddress), _stop.Token));
+
+        // The same candidates through the exchange too, as the service's own player sends them; it answers with the console's.
+        var exchanged = Wait(_sessions.ExchangeIceAsync(session, candidates, _stop.Token));
         link.StartIce(answer, exchanged);
         Publish(Stats with { State = StreamState.Connecting });
 
