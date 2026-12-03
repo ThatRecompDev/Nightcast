@@ -17,7 +17,7 @@ namespace Phantom.Relay.App.Setup;
 /// The setup's lines, large and centred in the window (each line centred, the block in the middle), drawn through the
 /// engine's canvas and text as the stats are (<see cref="StatsOverlay"/>), so they read from a sofa or on a handheld's
 /// screen. The em is a <see cref="ScreenLines"/>th of the window's height, smaller when the widest line would not fit
-/// the window's width; a new em makes a new glyph set when new lines come (<see cref="Show"/>), never in a frame.
+/// the window's width; a new em makes a new glyph set when new lines come (<see cref="Show(string[], int)"/>), never in a frame.
 /// Without a font it draws nothing and says so once (the lines are on the text console too).
 /// </summary>
 public sealed class SetupText
@@ -53,6 +53,7 @@ public sealed class SetupText
     private CanvasTexture _texture;
     private string[] _lines = [];
     private Vector2[] _origins = [];
+    private int _width;
 
     public SetupText(IGraphicsDevice device, IWindow window, ISystemFonts fonts, ILogger log)
     {
@@ -100,7 +101,17 @@ public sealed class SetupText
     /// <summary>Lays out new lines, the glyph set made again first when the window or the widest line asks for another em.</summary>
     public void Show(string[] lines)
     {
+        Show(lines, 0);
+    }
+
+    /// <summary>
+    /// The lines centred in the window's width less <paramref name="reservedRight"/> pixels on its right (where the
+    /// pairing's QR code is).
+    /// </summary>
+    public void Show(string[] lines, int reservedRight)
+    {
         ArgumentNullException.ThrowIfNull(lines);
+        _width = Math.Max(1, _window.Width - Math.Max(0, reservedRight));
 
         if (_font is null || _canvas is null)
         {
@@ -109,7 +120,7 @@ public sealed class SetupText
 
         _lines = lines;
         Use(EmFor(_window.Height));
-        var fitted = FittedEm(Em, Widest(), _window.Width);
+        var fitted = FittedEm(Em, Widest(), _width);
 
         if (fitted != Em)
         {
@@ -186,7 +197,7 @@ public sealed class SetupText
         for (var index = 0; index < _lines.Length; index++)
         {
             var width = TextPainter.Measure(set, _lines[index]);
-            var x = MathF.Round((_window.Width - width) * Half);
+            var x = MathF.Round((_width - width) * Half);
             var y = MathF.Round(top + set.Ascent + (index * set.LineHeight));
             _origins[index] = new Vector2(x, y);
         }

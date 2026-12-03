@@ -30,6 +30,7 @@ public sealed class SetupApplication : IApplication
     private readonly ILogger _log;
     private readonly SetupInput _input = new();
     private readonly SetupText _text;
+    private readonly SetupQr _qr;
     private IApplication? _stream;
     private int _shownVersion = -1;
     private int _shownWidth;
@@ -43,7 +44,9 @@ public sealed class SetupApplication : IApplication
         _session = session;
         _startStream = startStream;
         _log = log;
+
         _text = new SetupText(device, window, fonts, log);
+        _qr = new SetupQr(device, window);
     }
 
     /// <summary>True once a console was chosen and the stream took the window over.</summary>
@@ -55,6 +58,7 @@ public sealed class SetupApplication : IApplication
     public void Initialize()
     {
         _text.Initialize();
+        _qr.Initialize();
         _window.SetTitle(RelayApp.Name);
         _session.Start();
     }
@@ -105,6 +109,7 @@ public sealed class SetupApplication : IApplication
         else
         {
             _text.Cleanup();
+            _qr.Cleanup();
         }
 
         _session.Dispose();
@@ -114,6 +119,7 @@ public sealed class SetupApplication : IApplication
     private void HandOver()
     {
         _text.Cleanup();
+        _qr.Cleanup();
         _stream = _startStream(_session.Console!);
         _stream.Initialize();
         _log.SetupHandedOver();
@@ -127,11 +133,13 @@ public sealed class SetupApplication : IApplication
             _shownVersion = _session.Version;
             _shownWidth = _window.Width;
             _shownHeight = _window.Height;
-            _text.Show(_session.Lines());
+            _qr.Show(_session.Pairing?.Read().Code);
+            _text.Show(_session.Lines(), _qr.ReservedWidth);
         }
 
         _device.BeginFramePass(Background);
         _text.Draw();
+        _qr.Draw();
         _device.EndPass();
         _device.Commit();
     }

@@ -20,7 +20,7 @@ public sealed class SetupSessionTests : IDisposable
 
     public SetupSessionTests()
     {
-        _session = new SetupSession(new TextSetup(_auth, _sessions, _choice, _screen, null), _screen, _choice);
+        _session = new SetupSession(new TextSetup(_auth, _sessions, _choice, _screen, null), _screen, _choice, null);
     }
 
     public void Dispose()
@@ -106,7 +106,7 @@ public sealed class SetupSessionTests : IDisposable
     [Fact]
     public void A_network_failure_is_shown_rather_than_thrown()
     {
-        using var session = new SetupSession(new FailingSetup(), _screen, _choice);
+        using var session = new SetupSession(new FailingSetup(), _screen, _choice, null);
         session.Start();
 
         var phase = StepUntilDone(session);
@@ -119,7 +119,7 @@ public sealed class SetupSessionTests : IDisposable
     public void B_or_escape_while_it_signs_in_closes_the_window_and_stops_the_sign_in()
     {
         var waiting = new WaitingSetup();
-        using var session = new SetupSession(waiting, _screen, _choice);
+        using var session = new SetupSession(waiting, _screen, _choice, null);
         session.Start();
         Assert.True(waiting.Started.Wait(Patience));
 

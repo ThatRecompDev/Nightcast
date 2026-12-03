@@ -29,16 +29,22 @@ public sealed class SetupSession : IDisposable
     private readonly ISetupFlow _flow;
     private readonly ScreenWriter _screen;
     private readonly ScreenConsoleChoice _choice;
+    private readonly PairingPrompt? _pairing;
     private readonly CancellationTokenSource _cancel = new();
     private Task<XboxConsole?>? _run;
     private bool _disposed;
 
-    public SetupSession(ISetupFlow flow, ScreenWriter screen, ScreenConsoleChoice choice)
+    /// <summary>With a <paramref name="pairing"/> (null: none), the gateway pairing's lines (and QR code) show beside the setup's.</summary>
+    public SetupSession(ISetupFlow flow, ScreenWriter screen, ScreenConsoleChoice choice, PairingPrompt? pairing)
     {
         _flow = flow;
         _screen = screen;
         _choice = choice;
+        _pairing = pairing;
     }
+
+    /// <summary>The gateway pairing shown beside the setup, if any.</summary>
+    public PairingPrompt? Pairing => _pairing;
 
     public SetupPhase Phase { get; private set; }
 
@@ -46,7 +52,7 @@ public sealed class SetupSession : IDisposable
     public XboxConsole? Console { get; private set; }
 
     /// <summary>Grows with every change of what <see cref="Lines"/> shows.</summary>
-    public int Version => _screen.Version + _choice.Version;
+    public int Version => _screen.Version + _choice.Version + (_pairing?.Version ?? 0);
 
     /// <summary>Starts the flow on the thread pool.</summary>
     public void Start()
@@ -88,6 +94,13 @@ public sealed class SetupSession : IDisposable
     public string[] Lines()
     {
         var lines = new List<string>(_screen.Lines(ShownLines));
+        var pairing = _pairing?.Read().Lines ?? [];
+
+        if (pairing.Length > 0)
+        {
+            lines.Add(string.Empty);
+            lines.AddRange(pairing);
+        }
 
         if (_choice.TryOptions(out var names, out var highlighted))
         {
