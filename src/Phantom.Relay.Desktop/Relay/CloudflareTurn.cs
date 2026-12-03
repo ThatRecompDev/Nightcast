@@ -116,6 +116,12 @@ internal static class CloudflareTurn
 
         var reply = await response.Content.ReadFromJsonAsync(TurnJsonContext.Default.IceServersReply, cancellation);
 
+        return await ResolveAsync(reply, cancellation);
+    }
+
+    /// <summary>The plain UDP server of a TURN reply, its host resolved to IPv4; null when it has none.</summary>
+    internal static async Task<TurnServer?> ResolveAsync(IceServersReply? reply, CancellationToken cancellation)
+    {
         if (reply?.IceServers is null || !TurnUrls.TryChoose(reply.IceServers, out string host, out ushort port, out string username, out string credential))
         {
             return null;

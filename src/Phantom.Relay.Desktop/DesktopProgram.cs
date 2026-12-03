@@ -93,6 +93,12 @@ public static class DesktopProgram
     /// <summary>Large enough for any datagram WebRTC sends on a LAN path (the Ethernet MTU) with room to spare.</summary>
     private const int MaxDatagramLength = 2048;
 
+    /// <summary>A gateway call that has not answered by then is given up (pairing tries again).</summary>
+    private static readonly TimeSpan GatewayTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long a console choice waits for the gateway's relay credentials still on their way.</summary>
+    private static readonly TimeSpan RelayWait = TimeSpan.FromSeconds(3);
+
     /// <summary>
     /// Runs it all; started by a double-click (the console window its own, its input not redirected), a run that ended
     /// in a refusal or a failure the window did not already show keeps the console open until Enter, so the reason can
@@ -177,7 +183,7 @@ public static class DesktopProgram
         var choice = new ScreenConsoleChoice();
         var openPage = Environment.GetEnvironmentVariable(GamescopeVariable) is null;
         var setup = new TextSetup(auth, sessions, choice, screen, signIn => SignInCodeHelper.Help(signIn, screen, openPage));
-        var run = new StreamRun(sessions, profiles, settings, feedback, !args.Contains(WindowedArgument), args.Contains(ExternalFrameGenerationArgument), setup, screen, choice, clock, external);
+        var run = new StreamRun(sessions, profiles, settings, feedback, !args.Contains(WindowedArgument), args.Contains(ExternalFrameGenerationArgument), setup, screen, choice, clock, external, store);
         var outcome = StreamConsole(run);
 
         return outcome with { Restart = external is not null && external.RestartRequested };
@@ -262,7 +268,7 @@ public static class DesktopProgram
     /// <summary>The window with the reason the stream cannot start, until B or Escape.</summary>
     private static void ShowRefusal(StreamRun run, string reason, LogPump pump, ILoggerFactory logs)
     {
-        using var session = new SetupSession(new RefusedSetup(reason, run.Screen), run.Screen, run.Choice);
+        using var session = new SetupSession(new RefusedSetup(reason, run.Screen), run.Screen, run.Choice, null);
         var log = logs.CreateLogger<SetupApplication>();
 
         DesktopWindow.Run(parts => new SetupApplication(parts.Device, parts.Window, parts.Fonts, session, NoStream, log), run.Fullscreen, pump);
@@ -293,14 +299,15 @@ public static class DesktopProgram
         using var connection = new StreamConnection(run.Sessions, transport, doorbell, hostAddress, decoder, sound, run.Profiles, run.Clock, random, new Logger<StreamConnection>(logs));
         using var closing = new ConsoleClosing(connection);
 
-        // Away from home: the user's own TURN relay, when their turn.json is there; off without it.
-        var relay = CloudflareTurn.Find(logs.CreateLogger(typeof(CloudflareTurn).FullName!));
+        // Away from home: the relay from the owner's gateway, paired once by a QR code on the setup screen; asked for
+        // now, taken when a console is chosen.
+        var pairing = new PairingPrompt();
+        using var gatewayClient = new HttpClient { Timeout = GatewayTimeout };
+        gatewayClient.DefaultRequestHeaders.UserAgent.ParseAdd(RelayApp.Name + "/1.0");
 
-        if (relay is not null)
-        {
-            connection.RelayThrough(relay);
-        }
-
+        var relayLog = logs.CreateLogger(typeof(GatewayRelay).FullName!);
+        using var gateway = new GatewayRelay(new HomeGateway(gatewayClient, HomeGateway.Address, run.Store, run.Clock, relayLog), pairing, GatewayRelay.DeviceName(), relayLog);
+        gateway.Start();
         pump.Drain();
 
         // The recordings and the screenshots, saved where the user keeps videos and pictures.
@@ -308,10 +315,10 @@ public static class DesktopProgram
         var recorder = Recorder(connection, sound, shown, run.Clock, logs);
         var screenshots = new ScreenshotTaker(connection, UserFolders.Screenshots(), notices, run.Clock, new Logger<ScreenshotTaker>(logs));
 
-        using var session = new SetupSession(run.Setup, run.Screen, run.Choice);
+        using var session = new SetupSession(run.Setup, run.Screen, run.Choice, pairing);
         SetupApplication? setup = null;
 
-        DesktopWindow.Run(parts => setup = Window(parts, run, session, connection, recorder, screenshots, logs), run.Fullscreen, pump);
+        DesktopWindow.Run(parts => setup = Window(parts, run, session, connection, gateway, recorder, screenshots, logs), run.Fullscreen, pump);
         connection.Stop();
         speakers.Stop();
         FinishRecordings(recorder, pump);
@@ -339,11 +346,23 @@ public static class DesktopProgram
     }
 
     /// <summary>The window's application: the setup, handing over to the stream's on the console chosen.</summary>
-    private static SetupApplication Window(WindowParts parts, StreamRun run, SetupSession session, StreamConnection connection, IDesktopRecorder recorder, ScreenshotTaker screenshots, ILoggerFactory logs)
+    private static SetupApplication Window(WindowParts parts, StreamRun run, SetupSession session, StreamConnection connection, GatewayRelay gateway, IDesktopRecorder recorder, ScreenshotTaker screenshots, ILoggerFactory logs)
     {
         var log = logs.CreateLogger<StreamApplication>();
+        var turnLog = logs.CreateLogger(typeof(CloudflareTurn).FullName!);
 
-        return new SetupApplication(parts.Device, parts.Window, parts.Fonts, session, console => StartStream(console, parts, run, connection, recorder, screenshots, log), log);
+        return new SetupApplication(parts.Device, parts.Window, parts.Fonts, session, console =>
+        {
+            // The gateway's relay, or else the user's own turn.json; neither, and the stream goes without one.
+            var relay = gateway.Take(RelayWait) ?? CloudflareTurn.Find(turnLog);
+
+            if (relay is not null)
+            {
+                connection.RelayThrough(relay);
+            }
+
+            return StartStream(console, parts, run, connection, recorder, screenshots, log);
+        }, log);
     }
 
     /// <summary>The stream starts on the console chosen; its application takes the window.</summary>

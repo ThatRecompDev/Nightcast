@@ -32,6 +32,10 @@ upscalers, NVIDIA's Optical Flow SDK for FRUC) is never in the repository or a r
 found at run time (Lossless Scaling through Steam or a configured folder). Nightcast uses no Xbox name or branding
 and says it is unofficial.
 
+One exception, the owner's of 2026-12-03: the address of the owner's devices gateway (`HomeGateway.Address`) is
+built in, because Nightcast is for the owner's own use. It is a public web address, not a credential; the token a
+build gets by pairing stays in the user's store and is never in the repository or a release.
+
 ## 2. The engine comes first
 
 Relay is an engine app, the way a game is. Before writing anything, search the engine. What any app could use goes

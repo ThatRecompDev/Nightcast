@@ -61,20 +61,29 @@ over IPv4 (the engine's), and it sends only its host candidate, so away from hom
   answered and becomes a pair of its own, checked at once (RFC 8445 7.3.1.3; four spare pairs, made up front), and a
   pair whose checks failed is checked again when the console's own check arrives through it.
 
-- **A TURN relay (optional, the user's own).** Where none of the above gets through (strict NATs on both sides, a
+- **A TURN relay from the owner's gateway.** Where none of the above gets through (strict NATs on both sides, a
   carrier's NAT), the stream relays through TURN (RFC 8656, `Phantom.Relay.WebRtc.Turn`). The service hands out no
-  relay for console streaming, so it is the user's: a Cloudflare TURN key in `turn.json` (`{"keyId": …, "apiToken":
-  …}`, the devices gateway's shape) beside the executable or in Nightcast's local application data folder. The
-  desktop asks Cloudflare for credentials that last a day (`CloudflareTurn`), takes its plain UDP URL, and the stream
-  allocates on the same socket as ICE before the exchange (at most 3 s), so our candidates carry the relayed address
-  and our NAT's mapping (`typ relay`, `typ srflx`). Each console candidate is then paired twice: directly and through
-  a channel on the relay (which also installs the permission; the relay refuses private addresses, and those pairs
-  fail at once). Relayed checks start 1.5 s after the direct ones (`IceTiming.RelayHeadStart`), so a direct path wins
-  wherever one exists; DTLS, SRTP and RTCP then go through the relay as ChannelData (4 bytes more per datagram).
-  Without `turn.json` nothing is asked and nothing changes. A public release never carries the file
-  (`publish-desktop.ps1 -TurnKey` copies it beside a private build only and refuses `-Release`). Cloudflare bills TURN
-  traffic past 1,000 GB a month; a relayed 1440p stream is about 12.6 GB an hour. **Not seen yet**: whether the
-  console takes a relayed candidate (standard ICE says it does).
+  relay for console streaming, so it is the owner's: their devices gateway (`HomeGateway`, the address built in at the
+  owner's request, how-we-work 1a) holds a Cloudflare TURN key and gives credentials that last a day to the apps
+  paired with it. Pairing happens once: without a kept token the setup screen shows a QR code beside the console list
+  (`PairingPrompt`, `SetupQr`, the encoder `QrCode`); the phone opens the gateway's page at `#pair=<id>`, signs in with
+  the owner's passkey and approves after comparing the six-character code on both screens. Nightcast collects its
+  token with the request's secret (the QR code carries only the public id) and keeps it in the user's store
+  (`gateway.token`); a token the gateway no longer knows (the device forgotten on its page) is dropped and the QR code
+  comes back. Picking a console never waits for the phone: pairing goes on behind the stream and counts from the next
+  one. Without the gateway, a `turn.json` (`{"keyId": …, "apiToken": …}`) beside the executable or in Nightcast's
+  local application data folder still works as before (`CloudflareTurn`); a release never carries the file.
+  The relay is allocated on the same socket as ICE **before the offer** (at most 3 s), and our candidates (host, our
+  NAT's mapping `typ srflx`, the relayed address `typ relay`) are written into the offer itself as well as sent
+  through the ICE exchange: the console connects only from candidates the offer carries (found by the devices
+  gateway's web player against a Series X, 2026-11-26: relayed candidates sent only through the exchange never
+  connected; in the offer, the path was our relay to the console's server-reflexive address). Each console candidate
+  is paired twice: directly and through a channel on the relay (which also installs the permission; the relay refuses
+  private addresses, and those pairs fail at once). Relayed checks start 1.5 s after the direct ones
+  (`IceTiming.RelayHeadStart`), so a direct path wins wherever one exists; DTLS, SRTP and RTCP then go through the
+  relay as ChannelData (4 bytes more per datagram). Cloudflare bills TURN traffic past 1,000 GB a month; a relayed
+  1440p stream is about 12.6 GB an hour. **Not seen yet from Nightcast** (only from the web player): a relayed stream
+  end to end.
 
 The desktop's log says whether a relay was set up, which kind of candidate ICE took (`Host` at home,
 `ServerReflexive` or `PeerReflexive` away) and whether directly or through the relay, never an address or a
